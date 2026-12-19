@@ -55,6 +55,16 @@ Emacs 30.1 以上の GUI と GIF 表示に対応したビルドが必要です�
 
 deskmate-after-draw-functions は描画後に子フレーム（サイドウィンドウ表示の場合は nil）を引数として呼ばれます。個人のウィンドウ調整はこのフックに登録できます。設定項目は M-x customize-group RET deskmate RET でも参照できます。
 
+## テスト
+
+リポジトリのルートで次のコマンドを実行すると、Emacs 標準の ERT でテスト一式を実行できます。
+
+```sh
+emacs -Q --batch -l test/run-tests.el
+```
+
+プラグインの起動と停止、プロセス・Ghostel・Flymake・Git などの通知、定期ジョブ、通知ルール、優先度付き発話、机の描画とジョブ一覧を検証します。テストは一時ファイルと仮想時計、描画のモックを使用するため、GUI や個人設定、画像素材の準備は不要です。一部のプロセステストでは Unix 系の基本コマンドを使用します。
+
 ## クレジット
 
 Emacs のコンパニオン本体の一部は [elpet](https://github.com/vritser/elpet) (MIT) に由来します。元の著作権表示と MIT ライセンスは [LICENSE-elpet](LICENSE-elpet) に収録しています。画像素材は同梱していません。
