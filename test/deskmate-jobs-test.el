@@ -143,7 +143,7 @@
                          :run (lambda (done)
                                 (setq child
                                       (deskmate-job-process '("sh" "-c" "printf hello; exit 7")
-                                                          (lambda (status output)
+                                                          (lambda (status output _stderr)
                                                             (funcall done
                                                                      `((code . ,status)
                                                                        (text . ,output))))))))
@@ -171,6 +171,62 @@
         (should-not (process-query-on-exit-flag child))
         (should-not (string-prefix-p "git" (process-name child)))
         (should-not deskmate-test--events))))))
+
+(ert-deftest deskmate-job-process-separates-stderr-and-cleans-up ()
+  (deskmate-bg-test--with-clock
+   (deskmate-bg-test--with-definitions
+    (let ((deskmate-jobs '(external)) stdout stderr stderr-process)
+      (deskmate-define-job 'external :every 100 :delay 0
+                         :run (lambda (done)
+                                (let ((child
+                                       (deskmate-job-process
+                                        '("sh" "-c" "printf warning >&2; exit 7")
+                                        (lambda (code output errors)
+                                          (funcall done `((code . ,code)
+                                                          (stdout . ,output)
+                                                          (stderr . ,errors)))))))
+                                  (setq stdout (process-buffer child)
+                                        stderr (get-buffer " *pet job stderr*")
+                                        stderr-process (get-buffer-process stderr)))))
+      (deskmate-test--with '(jobs)
+        (deskmate-bg-test--advance 0)
+        (should (buffer-live-p stdout))
+        (should (buffer-live-p stderr))
+        (should (processp stderr-process))
+        (let ((deadline (time-add (current-time) 2)))
+          (while (and (not (plist-get (deskmate-status) :values))
+                      (time-less-p (current-time) deadline))
+            (accept-process-output nil 0.02)))
+        (should (equal (plist-get (deskmate-status) :values)
+                       '((external (code . 7) (stdout . "") (stderr . "warning")))))
+        (should-not (buffer-live-p stdout))
+        (should-not (buffer-live-p stderr))
+        (should-not (process-live-p stderr-process)))))))
+
+(ert-deftest deskmate-job-process-timeout-cleans-up-both-streams ()
+  (deskmate-bg-test--with-clock
+   (deskmate-bg-test--with-definitions
+    (let ((deskmate-jobs '(external)) child stdout stderr stderr-process called)
+      (deskmate-define-job 'external :every 100 :delay 0 :timeout 1
+                         :run (lambda (_)
+                                (setq child (deskmate-job-process
+                                             '("sleep" "60")
+                                             (lambda (&rest _) (setq called t)))
+                                      stdout (process-buffer child)
+                                      stderr (get-buffer " *pet job stderr*")
+                                      stderr-process (get-buffer-process stderr))))
+      (deskmate-test--with '(jobs)
+        (deskmate-bg-test--advance 0)
+        (should (process-live-p child))
+        (should (process-live-p stderr-process))
+        (should (buffer-live-p stdout))
+        (should (buffer-live-p stderr))
+        (deskmate-bg-test--advance 1)
+        (should-not (process-live-p child))
+        (should-not (process-live-p stderr-process))
+        (should-not (buffer-live-p stdout))
+        (should-not (buffer-live-p stderr))
+        (should-not called))))))
 
 (ert-deftest deskmate-q7-job-priority-is-clamped-and-warned-once ()
   (deskmate-bg-test--with-definitions

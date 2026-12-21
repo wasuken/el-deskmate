@@ -24,7 +24,7 @@
   (if (deskmate-pacman-online-p)
       (deskmate-job-process
        (list deskmate-pacman-command "--nocolor")
-       (lambda (code output)
+       (lambda (code output _stderr)
          (pcase code
            (0 (funcall done `((count . ,(length (split-string output "\n" t "[[:space:]]+"))))))
            (2 (funcall done '((count . 0))))

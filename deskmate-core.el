@@ -101,7 +101,8 @@
 (defun deskmate--speech-discard-p (utterance now)
   (let ((cooldown (deskmate--utterance-cooldown utterance))
         (valid (deskmate--utterance-valid utterance)))
-    (or (>= (- now (deskmate--utterance-queued utterance)) 60)
+    (or (and (/= (deskmate--utterance-priority utterance) 10)
+             (>= (- now (deskmate--utterance-queued utterance)) 60))
         (and cooldown (deskmate--on-cooldown-p (deskmate--utterance-key utterance) cooldown now))
         (and valid (not (funcall valid))))))
 

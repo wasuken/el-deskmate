@@ -79,11 +79,11 @@
         (should (= failures 18))
         (should (eq (plist-get (deskmate-status) :mode) 'ok)))))))
 
-(ert-deftest deskmate-w3-twenty-one-waiting-jobs-cancel-in-flight-process ()
+(ert-deftest deskmate-w3-twenty-one-waiting-jobs-keep-in-flight-process-running ()
   (deskmate-bg-test--with-clock
    (deskmate-bg-test--with-input
     (deskmate-bg-test--with-definitions
-     (let ((deskmate-jobs '(running)) child buffer late)
+     (let ((deskmate-jobs '(running)) child buffer late (completed 0))
        (deskmate-define-job 'running :every 100 :delay 0
                           :run (lambda (done)
                                  (setq late done
@@ -93,19 +93,31 @@
          (let ((name (intern (format "fake-%d" i))))
            (push name deskmate-jobs)
            (deskmate-define-job name :every 100 :delay (if (= i 20) 2 1)
-                              :run (lambda (_) (ert-fail "実行中のジョブに割り込んだ")))))
+                              :run (lambda (done)
+                                     (should-not (process-live-p child))
+                                     (cl-incf completed)
+                                     (funcall done nil)))))
        (deskmate-test--with '(jobs)
          (deskmate-bg-test--advance 1)
          (should (= 20 (plist-get (deskmate-status) :waiting)))
          (should (process-live-p child))
          (deskmate-bg-test--advance 1)
          (deskmate--flush-reactions)
+         (should (process-live-p child))
+         (should (buffer-live-p buffer))
+         (should (equal (deskmate-status) '(:mode ok :waiting 21 :alerts nil :values nil)))
+         (should (= 0 completed))
+         (funcall late '((n . 1)))
          (should-not (process-live-p child))
          (should-not (buffer-live-p buffer))
-         (funcall late '((n . 1)))
-         (should (equal (deskmate-status) '(:mode alert :waiting 0 :alerts nil :values nil)))
-         (should-not deskmate-bg-test--timers)
-         (should (= 10 (nth 1 (car deskmate--speech-history))))))))))
+         (deskmate-bg-test--advance 0)
+         (should (= 21 completed))
+         (should (eq (plist-get (deskmate-status) :mode) 'ok))
+         (should (= 0 (plist-get (deskmate-status) :waiting)))
+         (should (equal (alist-get 'running (plist-get (deskmate-status) :values))
+                        '((n . 1))))
+         (should deskmate-bg-test--timers)
+         (should-not deskmate--speech-history)))))))
 
 (ert-deftest deskmate-w4-only-consecutively-failing-job-is-quarantined ()
   (deskmate-bg-test--with-clock

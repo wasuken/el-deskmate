@@ -60,18 +60,20 @@ RUNはDONEを受け取り、値のalistかnilと失敗理由を渡す。
           (copy-deskmate--job job)
         (error "ペットのジョブ %s の定義が見つかりません" name)))))
 
-(defun deskmate--job-release-process (process buffer)
-  (when (process-live-p process)
-    (set-process-sentinel process #'ignore)
-    (delete-process process))
-  (when (buffer-live-p buffer)
-    (kill-buffer buffer)))
+(defun deskmate--job-release-process (process stdout stderr-process stderr)
+  (dolist (child (list process stderr-process))
+    (when (and child (process-live-p child))
+      (set-process-sentinel child #'ignore)
+      (delete-process child)))
+  (dolist (buffer (list stdout stderr))
+    (when (buffer-live-p buffer)
+      (kill-buffer buffer))))
 
 (defun deskmate--job-cleanup-run (run)
   (when-let* ((timer (deskmate--job-run-timeout run)))
     (cancel-timer timer))
   (dolist (resource (deskmate--job-run-processes run))
-    (deskmate--job-release-process (car resource) (cdr resource)))
+    (apply #'deskmate--job-release-process resource))
   (setf (deskmate--job-run-processes run) nil))
 
 (defun deskmate--job-record-time (run)
@@ -136,47 +138,55 @@ RUNはDONEを受け取り、値のalistかnilと失敗理由を渡す。
 (defun deskmate--job-process-sentinel (run callback process _event)
   (when (and (eq run deskmate--current-run) (not (process-live-p process)))
     (when-let* ((resource (assq process (deskmate--job-run-processes run))))
-      (let* ((buffer (cdr resource))
-             (output (if (buffer-live-p buffer)
-                         (with-current-buffer buffer (buffer-string))
-                       ""))
+      (let* ((stdout (nth 1 resource))
+             (stderr-process (nth 2 resource))
+             (stderr (nth 3 resource))
              (deskmate--process-context run))
-        (setf (deskmate--job-run-processes run) (delq resource (deskmate--job-run-processes run)))
-        (deskmate--job-release-process process buffer)
-        (condition-case err
-            (funcall callback (process-exit-status process) output)
-          (error (deskmate--job-done run nil (error-message-string err))))))))
+        ;; stderr は別のパイプなので、終了時に未読の出力を取り込む。
+        (while (accept-process-output stderr-process 0 nil 1))
+        (let ((output (if (buffer-live-p stdout)
+                          (with-current-buffer stdout (buffer-string))
+                        ""))
+              (errors (if (buffer-live-p stderr)
+                          (with-current-buffer stderr (buffer-string))
+                        "")))
+          (setf (deskmate--job-run-processes run) (delq resource (deskmate--job-run-processes run)))
+          (apply #'deskmate--job-release-process resource)
+          (condition-case err
+              (funcall callback (process-exit-status process) output errors)
+            (error (deskmate--job-done run nil (error-message-string err)))))))))
 
 (defun deskmate-job-process (argv callback)
   "ジョブの実行関数かコールバックからARGVを非同期で起動する。
-CALLBACKに終了コードと出力文字列を渡す。"
+CALLBACKに終了コード、標準出力、標準エラー出力の3引数を渡す。"
   (let ((run deskmate--process-context))
     (unless (and run (eq run deskmate--current-run))
       (user-error "ペットのジョブの実行中に使ってください"))
-    (let ((buffer (generate-new-buffer " *pet job output*"))
-          process)
+    (let ((stdout (generate-new-buffer " *pet job output*"))
+          (stderr (generate-new-buffer " *pet job stderr*"))
+          stderr-process process)
       (unwind-protect
           (progn
+            (setq stderr-process
+                  (make-pipe-process :name "deskmate-job-stderr" :buffer stderr
+                                     :noquery t :sentinel #'ignore))
             (setq process
-                  (make-process :name "deskmate-job" :buffer buffer :command argv
+                  (make-process :name "deskmate-job" :buffer stdout :command argv
+                                :stderr stderr-process
                                 :connection-type 'pipe :noquery t
                                 :sentinel (apply-partially #'deskmate--job-process-sentinel
                                                           run callback)))
-            (push (cons process buffer) (deskmate--job-run-processes run))
+            (push (list process stdout stderr-process stderr) (deskmate--job-run-processes run))
             process)
         (unless process
-          (kill-buffer buffer))))))
+          (deskmate--job-release-process process stdout stderr-process stderr))))))
 
 (defun deskmate--job-enqueue (job)
   (when (and (eq deskmate--jobs-mode 'ok)
              (not (or (deskmate--job-reason job) (deskmate--job-quarantine job))))
-    (let ((entry (deskmate--queue-add deskmate--job-queue
-                                    (deskmate--job-name job) (deskmate--job-priority job)
-                                    (apply-partially #'deskmate--job-execute job))))
-      (when (deskmate--entry-p entry)
-        (deskmate--watchdog-backlog
-         (cl-count-if-not (lambda (waiting) (eq (deskmate--entry-name waiting) 'idle))
-                          (deskmate--queue-waiting deskmate--job-queue)))))))
+    (deskmate--queue-add deskmate--job-queue
+                         (deskmate--job-name job) (deskmate--job-priority job)
+                         (apply-partially #'deskmate--job-execute job))))
 
 (defun deskmate--job-schedule (job)
   (setf (deskmate--job-timer job)

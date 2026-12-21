@@ -102,3 +102,41 @@
           (deskmate--flush-reactions))
         (should (equal (reverse deskmate-test--speech) '("0" "1" "2" "3" "4" "5")))
         (should-not deskmate-bg-test--timers))))))
+
+(ert-deftest deskmate-priority-10-speech-survives-expiration ()
+  (deskmate-bg-test--with-clock
+   (deskmate-bg-test--with-input
+    (deskmate-test--with nil
+      (setq pending-input t)
+      (deskmate--speech-enqueue 10 'error "警告")
+      (deskmate--speech-enqueue 9 'error "通知")
+      (setq deskmate-bg-test--now 1059.9)
+      (deskmate--flush-reactions)
+      (should (= 2 (length deskmate--reactions)))
+      (setq deskmate-bg-test--now 1060)
+      (deskmate--flush-reactions)
+      (should (equal (mapcar #'deskmate--utterance-priority deskmate--reactions) '(10)))
+      (setq deskmate-bg-test--now 1120)
+      (deskmate--flush-reactions)
+      (should-not deskmate-test--speech)
+      (should (= 1 (length deskmate--reactions)))
+      (setq pending-input nil)
+      (deskmate--flush-reactions)
+      (should (equal deskmate-test--speech '("警告")))
+      (should-not deskmate--reactions)))))
+
+(ert-deftest deskmate-priority-10-speech-respects-validity-and-cooldown ()
+  (deskmate-bg-test--with-clock
+   (deskmate-bg-test--with-input
+    (deskmate-test--with nil
+      (setq pending-input t)
+      (let ((valid t))
+        (deskmate--speech-enqueue 10 'error "無効" (lambda () valid))
+        (deskmate--speech-enqueue 10 'error "cooldown" nil 'alert 300)
+        (setq deskmate-bg-test--now 1061)
+        (setq valid nil)
+        (puthash 'alert 1060 deskmate--last-reaction)
+        (setq pending-input nil)
+        (deskmate--flush-reactions)
+        (should-not deskmate-test--speech)
+        (should-not deskmate--reactions))))))

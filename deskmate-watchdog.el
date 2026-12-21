@@ -38,10 +38,6 @@
      (lambda ()
        (and (eq deskmate--jobs-mode 'alert) (eq failures deskmate--watchdog-job-failures))))))
 
-(defun deskmate--watchdog-backlog (count)
-  (when (> count 20)
-    (deskmate--watchdog-halt "待ちが20件を超えました")))
-
 (defun deskmate--watchdog-result (name reason)
   (if (not reason)
       (when-let* ((counts (gethash name deskmate--watchdog-job-failures)))

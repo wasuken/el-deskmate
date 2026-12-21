@@ -5,7 +5,7 @@
 ;; Author: wasuken
 ;; Version: 0.1.0
 ;; Package-Requires: ((emacs "30.1"))
-;; URL: https://github.com/wasuken/dotfiles
+;; URL: https://github.com/wasuken/el-deskmate
 ;; Keywords: games, multimedia
 
 ;;; Commentary:

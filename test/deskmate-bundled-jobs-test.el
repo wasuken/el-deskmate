@@ -223,7 +223,7 @@
      (cl-letf (((symbol-function 'deskmate-job-process)
                 (lambda (_ callback)
                   (cl-incf calls)
-                  (funcall callback 0 "\n    \t\nfoo 1 -> 2\nbar 1 -> 2\r\n\n"))))
+                  (funcall callback 0 "\n    \t\nfoo 1 -> 2\nbar 1 -> 2\r\n\n" ""))))
        (deskmate-test--with '(jobs)
          (deskmate-bg-test--advance 299)
          (should (= 0 calls))
@@ -241,7 +241,7 @@
    (let ((exit 2) late)
      (cl-letf (((symbol-function 'deskmate-job-process)
                 (lambda (_ callback)
-                  (if exit (funcall callback exit "数えない\n") (setq late callback)))))
+                  (if exit (funcall callback exit "数えない\n" "") (setq late callback)))))
        (deskmate-test--with '(jobs)
          (deskmate-bg-test--advance 300)
          (should (equal '((count . 0)) (deskmate-bundled-test--values 'pacman)))
@@ -254,7 +254,7 @@
          (should (= 1 (car (gethash 'pacman deskmate--watchdog-job-failures))))
          (deskmate-bg-test--advance 1)
          (should (= 2 (car (gethash 'pacman deskmate--watchdog-job-failures))))
-         (funcall late 0 "遅れた更新\n")
+         (funcall late 0 "遅れた更新\n" "")
          (should (equal '((count . 0)) (deskmate-bundled-test--values 'pacman))))))))
 
 (ert-deftest deskmate-m3-missing-checkupdates-is-not-scheduled ()
@@ -275,7 +275,7 @@
      (cl-letf (((symbol-function 'deskmate-job-process)
                 (lambda (_ callback)
                   (cl-incf calls)
-                  (funcall callback 0 "foo 1 -> 2\n"))))
+                  (funcall callback 0 "foo 1 -> 2\n" ""))))
        (deskmate-test--with '(jobs)
          (deskmate-bg-test--advance 300)
          (should (equal '((count . 1)) (deskmate-bundled-test--values 'pacman)))
@@ -297,11 +297,26 @@
      (cl-letf (((symbol-function 'deskmate-job-process)
                 (lambda (argv callback)
                   (push argv commands)
-                  (funcall callback 2 ""))))
+                  (funcall callback 2 "" ""))))
        (deskmate-test--with '(jobs)
          (deskmate-bg-test--advance 300)
          (should (equal (list (list deskmate-pacman-command "--nocolor"))
                         commands)))))))
+
+(ert-deftest deskmate-pacman-counts-stdout-lines-only ()
+  (deskmate-bundled-test--with-pacman
+   (deskmate-bundled-test--write
+    deskmate-pacman-command
+    "#!/bin/sh\nprintf 'foo 1 -> 2\\nbar 1 -> 2\\n'\nprintf 'warning\\n' >&2\n")
+   (set-file-modes deskmate-pacman-command #o700)
+   (deskmate-bundled-test--default-route)
+   (deskmate-test--with '(jobs)
+     (deskmate-bg-test--advance 300)
+     (let ((deadline (time-add (current-time) 2)))
+       (while (and deskmate--current-run
+                   (time-less-p (current-time) deadline))
+         (accept-process-output nil 0.02)))
+     (should (equal '((count . 2)) (deskmate-bundled-test--values 'pacman))))))
 
 (defvar deskmate-rules nil)
 
